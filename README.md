@@ -1,4 +1,5 @@
 # DevOps Intern Final Assessment
+![CI](https://github.com/Pankajyadav113/devops-intern-final/actions/workflows/ci.yml/badge.svg)
 
 Pankaj Kumar Yadav
 
