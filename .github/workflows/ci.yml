@@ -1,0 +1,71 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck scripts/*.sh
+      - run: docker run --rm -i hadolint/hadolint:v2.12.0 < app/Dockerfile
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg BUILD_SHA="$GITHUB_SHA" -t devops-intern-final:ci app
+      - run: docker save devops-intern-final:ci -o image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nginx-image
+          path: image.tar
+          retention-days: 1
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nginx-image
+      - run: docker load -i image.tar
+      - run: docker run -d --name assessment -p 127.0.0.1:8080:8080 devops-intern-final:ci
+      - name: Validate running application
+        run: |
+          for attempt in {1..30}; do
+            if ./scripts/healthcheck.sh http://localhost:8080/healthz; then break; fi
+            sleep 1
+          done
+          ./scripts/healthcheck.sh http://localhost:8080/healthz
+          ./scripts/healthcheck.sh http://localhost:8080/
+          curl -fsS http://localhost:8080/ | grep -F "$GITHUB_SHA"
+      - if: always()
+        run: docker logs assessment; docker rm -f assessment || true
+  publish:
+    needs: [build, test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: nginx-image
+      - run: docker load -i image.tar
+      - name: Publish tested image to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag devops-intern-final:ci "$image:$GITHUB_SHA"
+          docker tag devops-intern-final:ci "$image:latest"
+          docker push "$image:$GITHUB_SHA"
+          docker push "$image:latest"
+          docker logout ghcr.io
