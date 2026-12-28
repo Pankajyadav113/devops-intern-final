@@ -1,0 +1,22 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+positions:
+  filename: /tmp/positions.yaml
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+scrape_configs:
+  - job_name: nginx-app
+    static_configs:
+      - targets: [localhost]
+        labels:
+          job: nginx-app
+          container: nginx
+          service: nginx-app
+          __path__: /nomad-alloc/*/alloc/logs/nginx.stdout.*
+    pipeline_stages:
+      - regex:
+          source: filename
+          expression: '/nomad-alloc/(?P<nomad_alloc_id>[^/]+)/alloc/logs/'
+      - labels:
+          nomad_alloc_id:
